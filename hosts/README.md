@@ -3,7 +3,7 @@
 Host-level configuration for the machines that run the K3s clusters, and for
 Deathstar, the Docker host for PentAGI's worker containers. This is
 **not** GitOps-managed: ArgoCD never touches it, and nothing here is picked up
-by `argocd-apps/`. Scripts are run by hand, as root, on the host itself.
+by `argocd-apps/` in the **pathfinder** repo (the GitOps repo; "pathfinder" below means that repo, not this one). Scripts are run by hand, as root, on the host itself.
 
 ## Layout
 
@@ -20,7 +20,7 @@ hosts/
 
 ## Host DNS (not a script)
 
-Host DNS is set by the **UDM's APP network DHCP setting** (gateway `192.168.1.1`), not by anything here. It must stay on the gateway, not blocky, or the UDM's domain-based egress rules stop matching (apt and image pulls hang). See "DNS on the APP VLAN" in the root `CLAUDE.md`.
+Host DNS is set by the **UDM's APP network DHCP setting** (gateway `192.168.1.1`), not by anything here. It must stay on the gateway, not blocky, or the UDM's domain-based egress rules stop matching (apt and image pulls hang). See "DNS on the APP VLAN" in pathfinder's root `CLAUDE.md`.
 
 ## Rules
 

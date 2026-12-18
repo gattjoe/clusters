@@ -66,7 +66,7 @@ The version must equal Maul's. `config.yaml` carries every flag; nothing extra g
 1. `kubectl --context maul get nodes`: maul, vader and kenobi Ready, roles `control-plane,etcd` (kenobi has no `master` label), node name exactly `kenobi`, flannel `wireguard`. `kubectl --context maul get --raw '/livez?verbose'` reports `etcd ok`; three etcd voters.
 2. Merge the apps-in-cluster PR (sync the AppProject by hand if the apps report "do not match any of the allowed destinations", as for Vader). Verify: all Applications Synced/Healthy, Kenobi's pods Running, the four sealed secrets Synced, `mitm-ca` fingerprint unchanged, certificates reissued by the shared cert-manager, blocky answering on 192.168.3.2 and DNS-log rows still growing, UDM syslog arriving in Loki, `proxy.echobase.network` inspecting again.
 3. Your local `kenobi` kubectl context still carries the old standalone cluster's credentials and will stop working: remove it and use `maul` (any member serves the whole cluster). Delete `/root/kenobi-k3s-backup` once everything is verified.
-4. Take a fresh snapshot (`sudo k3s etcd-snapshot save --name post-kenobi-join`). With three members a single node can now be restarted; update the "do not restart k3s" rule in `CLAUDE.md`.
+4. Take a fresh snapshot (`sudo k3s etcd-snapshot save --name post-kenobi-join`). With three members a single node can now be restarted; update the "do not restart k3s" rule in pathfinder's `CLAUDE.md`.
 
 ## Taint
 

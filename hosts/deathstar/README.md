@@ -1,7 +1,7 @@
 # Deathstar host config
 
 Host setup for Deathstar, the Docker host that runs PentAGI's worker containers
-(nmap, Kali tooling, ...). PentAGI's control plane runs on Vader (`pentagi/`) and
+(nmap, Kali tooling, ...). PentAGI's control plane runs on Vader (`pentagi/` in pathfinder) and
 drives this daemon over mutual TLS (`DOCKER_HOST=tcp://<HOST_IP>:2376`). Every
 container here runs in a **Kata Containers** VM: Kata is Docker's default runtime
 on this host, and PentAGI never asks for another one. Run on the host as root.
@@ -61,11 +61,11 @@ stays maintained until at least Kata 5.0. To upgrade, change `KATA_VERSION` **an
    cd /root/pentagi-docker-client
    kubectl create secret generic pentagi-docker-tls -n pentagi \
      --from-file=ca.pem --from-file=cert.pem --from-file=key.pem --dry-run=client -o yaml \
-     | kubeseal --cert <checkout>/sealed-secrets/certs/vader.pem --scope strict --format yaml \
-     > <checkout>/sealed-secrets/clusters/maul/pentagi/pentagi-docker-tls.sealed.yaml
+     | kubeseal --cert <pathfinder checkout>/sealed-secrets/certs/vader.pem --scope strict --format yaml \
+     > <pathfinder checkout>/sealed-secrets/clusters/maul/pentagi/pentagi-docker-tls.sealed.yaml
    ```
 
-4. Finish the worker PR in `pentagi/` (its README TODO): mount that secret as
+4. Finish the worker PR in pathfinder's `pentagi/` (its README TODO): mount that secret as
    `DOCKER_CERT_PATH`, set `DOCKER_HOST=tcp://<HOST_IP>:2376`, `DOCKER_TLS_VERIFY=1`,
    `DOCKER_PUBLIC_IP=<HOST_IP>`, add netpol egress to `<HOST_IP>:2376`, then `replicas: 1`.
    PentAGI's startup sandbox check launches a real worker, so it is the first end-to-end
@@ -98,7 +98,7 @@ From Vader (or any allowed source holding the bundle):
   limits). Size host RAM for the number of flows you run at once, plus page cache for
   images (the Kali image is several GB).
 - Workers reach whatever this host can reach (LAN and internet, per UDM rules). Scope that
-  on the UDM; it is the "UDM scope rules" item in `pentagi/README.md`.
+  on the UDM; it is the "UDM scope rules" item in pathfinder's `pentagi/README.md`.
 - PentAGI publishes worker ports from `DOCKER_PORTS_BASE` (28000) on `DOCKER_PUBLIC_IP`.
   Docker-published ports bypass host INPUT rules (ufw included); filter them on the UDM.
 - Never enable `nftables.service` here: the stock `/etc/nftables.conf` flushes the whole
