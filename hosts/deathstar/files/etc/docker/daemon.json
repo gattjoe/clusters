@@ -1,0 +1,13 @@
+{
+  "runtimes": {
+    "kata": {
+      "runtimeType": "/opt/kata/bin/containerd-shim-kata-v2"
+    }
+  },
+  "default-runtime": "kata",
+  "live-restore": true,
+  "tlsverify": true,
+  "tlscacert": "/etc/docker/tls/ca.pem",
+  "tlscert": "/etc/docker/tls/server-cert.pem",
+  "tlskey": "/etc/docker/tls/server-key.pem"
+}

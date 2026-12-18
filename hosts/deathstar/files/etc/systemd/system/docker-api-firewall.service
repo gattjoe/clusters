@@ -1,0 +1,19 @@
+# Managed by hosts/deathstar/scripts/50-docker-api-firewall.sh
+# Loads the nft table that limits who can reach the Docker TLS API port.
+# docker.service Requires= this unit (drop-in from 70-docker-daemon.sh), so
+# dockerd never listens on TCP without the filter. Requires= also passes a
+# stop or restart of this unit on to Docker: reload rules with
+# `nft -f /etc/docker/docker-api-firewall.nft`, not by restarting this unit.
+[Unit]
+Description=Docker TLS API source filter (hosts/deathstar)
+Wants=network-pre.target
+Before=network-pre.target docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /etc/docker/docker-api-firewall.nft
+ExecStop=/usr/sbin/nft delete table inet docker_api
+
+[Install]
+WantedBy=multi-user.target

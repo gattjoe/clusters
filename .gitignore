@@ -1,0 +1,5 @@
+host.secrets.env
+*.pem
+*.key
+*.env.local
+.env

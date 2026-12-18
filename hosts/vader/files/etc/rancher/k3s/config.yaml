@@ -1,0 +1,26 @@
+# Vader joins the merged cluster as a second embedded-etcd server (control plane + etcd + workloads).
+# Cluster-wide settings must match maul's config (hosts/maul/files/etc/rancher/k3s/config.yaml):
+# flannel-backend, secrets-encryption, the apiserver audit flags, protect-kernel-defaults.
+# Only join and per-node settings differ: server/token-file, node-ip, tls-san; no cluster-init.
+server: https://192.168.3.8:6443   # maul's node IP (in its default serving cert, so no DNS dependency)
+token-file: /etc/rancher/k3s/join-token   # root:root 0600, created by hand from maul:/var/lib/rancher/k3s/server/token
+node-ip: 192.168.3.5
+tls-san: "vader"
+# Keep other nodes' workloads off the database node. Vader's own workloads tolerate this key (the k3s svclb
+# and traefik DaemonSets already do). Applied live with kubectl taint; this keeps it across a rebuild.
+node-taint:
+  - "node-role.kubernetes.io/control-plane:NoSchedule"
+flannel-backend: wireguard-native
+protect-kernel-defaults: true
+secrets-encryption: true
+kube-apiserver-arg:
+  - 'audit-log-path=/var/log/k3s/audit.log'
+  - 'audit-policy-file=/var/lib/rancher/k3s/server/audit.yaml'
+  - 'audit-log-maxage=30'
+  - 'audit-log-maxbackup=10'
+  - 'audit-log-maxsize=100'
+kube-controller-manager-arg:
+  - 'terminated-pod-gc-threshold=10'
+kubelet-arg:
+  - 'streaming-connection-idle-timeout=5m'
+  - "tls-cipher-suites=TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384,TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384,TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256,TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305,TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305"
