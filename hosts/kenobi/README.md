@@ -1,6 +1,6 @@
 # Kenobi host config
 
-Host setup for Kenobi. Run on the host as root. Kenobi is a standalone k3s cluster today; this directory holds the config for it to **join the merged Maul + Vader cluster as the third embedded-etcd server** (which gives etcd a real quorum). Same model as `hosts/vader`.
+Host setup for Kenobi. Run on the host as root. Kenobi is the third embedded-etcd server of the Maul + Vader + Kenobi cluster (it joined on 2026-12-18, which gave etcd a real quorum); this directory holds its config and the runbook it joined with. Same model as `hosts/vader`.
 
 ```bash
 git clone <repo-url> pathfinder && cd pathfinder/hosts/kenobi
@@ -14,12 +14,14 @@ Re-run after `git pull` to pick up changes (idempotent). `install.sh` runs as ro
 
 | Script | Purpose |
 |--------|---------|
-| `20-disable-ipv6.sh` | Disables IPv6 (`/etc/sysctl.d/60-disable-ipv6.conf`, applied immediately). The APP VLAN has no working IPv6 route, and AAAA-preferring lookups of dual-stack CDNs stall image pulls. |
+| `20-disable-ipv6.sh` | Disables IPv6 (`/etc/sysctl.d/60-disable-ipv6.conf`, applied immediately; does nothing if the kernel was booted with `ipv6.disable=1`, as Kenobi's was). The APP VLAN has no working IPv6 route, and AAAA-preferring lookups of dual-stack CDNs stall image pulls. |
 | `30-k3s-config.sh` | Stages the join config: kubelet sysctls (`90-kubelet.conf`, required by `protect-kernel-defaults`), the audit policy and `/var/log/k3s`, and `/etc/rancher/k3s/config.yaml`. Does not install k3s or create the token. |
 
-`config.yaml` differs from Kenobi's current standalone config: the audit log path is the cluster's (`/var/log/k3s/audit.log`, not `.../server/logs/audit.log`), the flannel backend is `wireguard-native`, and k3s is the pinned cluster version (Kenobi runs v1.36.2 today; the cluster is v1.37.4+k3s1). Its cluster-wide flags equal Maul's (`hosts/maul/files/etc/rancher/k3s/config.yaml`) apart from `cluster-init`, `server`, `token-file`, `node-ip` and `tls-san`. No `node-taint` at join: taint after the apps PR (see "Taint").
+`config.yaml` differs from Kenobi's old standalone config: the audit log path is the cluster's (`/var/log/k3s/audit.log`, not `.../server/logs/audit.log`), the flannel backend is `wireguard-native`, and k3s is the pinned cluster version (v1.37.4+k3s1; Kenobi ran v1.36.2 standalone). Its cluster-wide flags equal Maul's (`hosts/maul/files/etc/rancher/k3s/config.yaml`) apart from `cluster-init`, `server`, `token-file`, `node-ip` and `tls-san`.`node-taint` is there for rebuilds; on the live node it is applied with `kubectl taint` (see "Taint"), only after every Kenobi-pinned workload tolerates it.
 
 ## Before the reset (nothing here changes Kenobi's cluster)
+
+_Historical (done 2026-12-18): the `--context kenobi` commands below ran against Kenobi's old standalone cluster; that context no longer exists._
 
 All of these are done from a machine with admin contexts for both clusters.
 
@@ -66,11 +68,21 @@ The version must equal Maul's. `config.yaml` carries every flag; nothing extra g
 1. `kubectl --context maul get nodes`: maul, vader and kenobi Ready, roles `control-plane,etcd` (kenobi has no `master` label), node name exactly `kenobi`, flannel `wireguard`. `kubectl --context maul get --raw '/livez?verbose'` reports `etcd ok`; three etcd voters.
 2. Merge the apps-in-cluster PR (sync the AppProject by hand if the apps report "do not match any of the allowed destinations", as for Vader). Verify: all Applications Synced/Healthy, Kenobi's pods Running, the four sealed secrets Synced, `mitm-ca` fingerprint unchanged, certificates reissued by the shared cert-manager, blocky answering on 192.168.3.2 and DNS-log rows still growing, UDM syslog arriving in Loki, `proxy.echobase.network` inspecting again.
 3. Your local `kenobi` kubectl context still carries the old standalone cluster's credentials and will stop working: remove it and use `maul` (any member serves the whole cluster). Delete `/root/kenobi-k3s-backup` once everything is verified.
-4. Take a fresh snapshot (`sudo k3s etcd-snapshot save --name post-kenobi-join`). With three members a single node can now be restarted; update the "do not restart k3s" rule in pathfinder's `CLAUDE.md`.
+4. Take a fresh snapshot (`sudo k3s etcd-snapshot save --name post-kenobi-join`). With three members a single node can now be restarted (one at a time).
 
 ## Taint
 
-Add `node-taint: ["node-role.kubernetes.io/control-plane:NoSchedule"]` to `config.yaml` (for rebuilds) and run `kubectl taint node kenobi node-role.kubernetes.io/control-plane:NoSchedule` only after every Kenobi-pinned workload carries the matching toleration, as for vader (#355).
+`config.yaml` carries `node-taint` for rebuilds. Every Kenobi-pinned workload (blocky, kids-sso, mitmproxy, loki, tempo, otel-collector, the log archiver) carries the matching toleration; apply the taint to the live node only after that change is merged and synced (as for vader, #355):
+
+```bash
+kubectl --context maul taint node kenobi node-role.kubernetes.io/control-plane:NoSchedule
+```
+
+Existing pods keep running (`NoSchedule` does not evict); unpinned workloads that later reschedule avoid Kenobi, as intended.
+
+## If the join stalls
+
+Kenobi appears as an etcd **learner** and never gets promoted, while Kenobi's journal shows `failed to find remote peer in cluster` and Maul's shows `tls: "192.168.3.9" does not match any of DNSNames`: Maul connected to Kenobi from its secondary address `192.168.3.9`, which is not in its etcd peer certificate. `hosts/maul/scripts/30-etcd-peer-routes.sh` pins the source address; apply it before joining. To retry after a failed attempt: stop k3s on Kenobi, remove the stale learner on Maul (`etcdctl member remove <id>`, a static `etcdctl` binary is enough), then redo the uninstall and join so Kenobi starts from empty etcd state.
 
 ## Rollback
 

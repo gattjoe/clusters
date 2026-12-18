@@ -21,6 +21,13 @@ dest=/etc/sysctl.d/60-disable-ipv6.conf
 changed=0
 install_file "$src" "$dest" 0644 && changed=1
 
+# Kernel booted with ipv6.disable=1 (or no IPv6 module): /proc/sys/net/ipv6 does not exist, so sysctl -p would
+# fail on the missing keys and abort the install under set -e. The goal is already met.
+if [ ! -d /proc/sys/net/ipv6 ]; then
+    log "IPv6 already disabled at kernel level (no /proc/sys/net/ipv6); nothing to apply"
+    exit 0
+fi
+
 if [ "$changed" = 1 ] || [ "$(sysctl -n net.ipv6.conf.all.disable_ipv6 2>/dev/null || echo 0)" != 1 ]; then
     run sysctl -q -p "$dest"
     log "applied $dest"

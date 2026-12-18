@@ -9,8 +9,11 @@ server: https://192.168.3.8:6443   # maul's node IP (in its default serving cert
 token-file: /etc/rancher/k3s/join-token   # root:root 0600, created by hand from maul:/var/lib/rancher/k3s/server/token
 node-ip: 192.168.3.2
 tls-san: "kenobi"
-# No node-taint at join: kenobi's workloads only get their tolerations in the apps-in-cluster PR.
-# Taint afterwards, as vader was (#355), once every kenobi-pinned workload tolerates it.
+# Keep unrelated workloads off kenobi. Every kenobi-pinned workload tolerates this key (the k3s svclb and
+# traefik DaemonSets already do). Applied live with kubectl taint (see hosts/kenobi/README.md); this keeps
+# it across a rebuild. node-taint is only read at registration, so it was left out of the join itself.
+node-taint:
+  - "node-role.kubernetes.io/control-plane:NoSchedule"
 flannel-backend: wireguard-native
 protect-kernel-defaults: true
 secrets-encryption: true
