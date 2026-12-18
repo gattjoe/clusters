@@ -16,6 +16,9 @@ need_root
 require_var IFACE K3S_NODE_IP PEER_IPS
 
 ip link show "$IFACE" >/dev/null 2>&1 || die "interface $IFACE not found"
+# The pinned source must be an address this host owns, or `ip route replace ... src` is meaningless.
+ip -4 addr show dev "$IFACE" | grep -qF "inet $K3S_NODE_IP/" \
+    || die "$K3S_NODE_IP is not assigned to $IFACE (10-egress-ip.sh adds it)"
 
 # Runtime (no k3s restart; new etcd connections pick it up).
 for peer in $PEER_IPS; do

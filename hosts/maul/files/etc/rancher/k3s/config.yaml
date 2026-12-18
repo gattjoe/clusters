@@ -1,6 +1,9 @@
 cluster-init: true
 flannel-backend: wireguard-native
 tls-san: "maul"
+# Must match K3S_NODE_IP in hosts/maul/host.env: the etcd peer certificate lists this address, and
+# scripts/30-etcd-peer-routes.sh pins the source of peer connections to it. Maul has two addresses.
+node-ip: "192.168.3.8"
 protect-kernel-defaults: true
 secrets-encryption: true
 kube-apiserver-arg:
