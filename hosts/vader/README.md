@@ -16,6 +16,7 @@ Re-run after `git pull` to pick up changes (idempotent). `install.sh` runs as ro
 |--------|---------|
 | `20-disable-ipv6.sh` | Disables IPv6 (`/etc/sysctl.d/60-disable-ipv6.conf`, applied immediately). Avoids stalls on AAAA-preferring lookups of dual-stack CDNs (e.g. cdn01.quay.io), which made image pulls time out on Maul. |
 | `30-k3s-config.sh` | Stages the join config: kubelet sysctls (`90-kubelet.conf`, required by `protect-kernel-defaults`), the audit policy and `/var/log/k3s`, and `/etc/rancher/k3s/config.yaml`. Does not install k3s or create the token. |
+| `90-sshd.sh` | Installs `/etc/ssh/sshd_config` and `sshd_config.d/ssh-audit_hardening.conf` (same on all four hosts): key-only login, hardware-backed key types only (YubiKey FIDO2 or Secure Enclave). Checks the effective config with `sshd -T` (fails if another `sshd_config.d` drop-in, e.g. Ubuntu's `50-cloud-init.conf`, re-enables passwords or root login) and rolls back on any failure before reloading `ssh`. Keep a session open while running it. |
 
 ## Join (Vader becomes a second embedded-etcd server)
 

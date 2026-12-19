@@ -43,6 +43,7 @@ checkout root-owned or review it before running.
 | `60-docker-tls.sh` | CA, server cert (`/etc/docker/tls/`) and PentAGI client cert (`/root/pentagi-docker-client/`). Reissues before expiry or when `HOST_IP`/`HOST_FQDN` change. |
 | `70-docker-daemon.sh` | `/etc/docker/daemon.json` (Kata runtime + default, TLS, `live-restore`) and a `docker.service` drop-in adding `-H tcp://HOST_IP:2376` and `Requires=docker-api-firewall.service`. Restarts Docker on change. |
 | `80-smoke-test.sh` | Default runtime is `kata`; a container sees a guest kernel and has an IPv4 address; the TLS API accepts the client cert and refuses a client without one. |
+| `90-sshd.sh` | Installs `/etc/ssh/sshd_config` and `sshd_config.d/ssh-audit_hardening.conf` (same on all four hosts): key-only login, hardware-backed key types only (YubiKey FIDO2 or Secure Enclave). Checks the effective config with `sshd -T` (fails if another `sshd_config.d` drop-in, e.g. Ubuntu's `50-cloud-init.conf`, re-enables passwords or root login) and rolls back on any failure before reloading `ssh`. Keep a session open while running it. |
 
 Why the Go runtime: Kata 4.x made the Rust runtime the default, but Kata's Docker guide
 still uses the Go one (needs Kata >= 3.29.0 with Docker 26+, tested with QEMU only). It
