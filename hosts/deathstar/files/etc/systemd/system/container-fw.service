@@ -1,0 +1,18 @@
+# Managed by hosts/deathstar/scripts/55-container-egress-firewall.sh
+# Loads the nft table that keeps containers off private ranges and limits who
+# can reach the ARTEX panel. Ordered before docker.service so no container
+# starts unfiltered at boot. Reload rules with
+# `nft -f /etc/docker/container-fw.nft`.
+[Unit]
+Description=Container egress and ARTEX panel filter (hosts/deathstar)
+Wants=network-pre.target
+Before=network-pre.target docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /etc/docker/container-fw.nft
+ExecStop=-/usr/sbin/nft delete table inet container_fw
+
+[Install]
+WantedBy=multi-user.target

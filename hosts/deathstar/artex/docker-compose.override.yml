@@ -1,0 +1,22 @@
+# Deathstar overrides for ARTEX's docker-compose.ghcr.yml (installed beside it
+# by scripts/95-artex.sh, which also writes the .env these variables come from).
+# Images are pinned by digest; the runner and its two task images use exactly
+# these references.
+services:
+  postgres:
+    runtime: kata
+  artex:
+    image: ghcr.io/baarai/artex@${ARTEX_IMAGE_DIGEST:?}
+    runtime: ${ARTEX_PANEL_RUNTIME:-kata}
+  artex-runner:
+    image: ghcr.io/baarai/artex-runner@${ARTEX_RUNNER_DIGEST:?}
+    # Holds docker.sock, which a Kata VM cannot use: the one runc container on
+    # this host besides PentAGI's API client. Root-equivalent on deathstar.
+    runtime: runc
+    environment:
+      ARTEX_WORKER_IMAGE: ghcr.io/baarai/artex-worker@${ARTEX_WORKER_DIGEST:?}
+      ARTEX_EGRESS_PROXY_IMAGE: ghcr.io/baarai/artex-egress-proxy@${ARTEX_PROXY_DIGEST:?}
+  artex-worker:
+    image: ghcr.io/baarai/artex-worker@${ARTEX_WORKER_DIGEST:?}
+  artex-egress-proxy:
+    image: ghcr.io/baarai/artex-egress-proxy@${ARTEX_PROXY_DIGEST:?}

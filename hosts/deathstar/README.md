@@ -40,10 +40,12 @@ checkout root-owned or review it before running.
 | `30-docker.sh` | Docker Engine from Docker's apt repo (key checked against Docker's published fingerprint); removes conflicting distro packages (`docker.io`, `podman-docker`, ...). |
 | `40-kata.sh` | Loads `kvm_intel`, `vhost_net`, `vhost_vsock` (persisted in `/etc/modules-load.d/kata.conf`); installs `kata-go-static-$KATA_VERSION` to `/opt/kata` (sha256-pinned); writes `/etc/kata-containers/configuration.toml` (QEMU defaults + `KATA_VCPUS`/`KATA_MEMORY_MB`); runs `kata-runtime check`. |
 | `50-docker-api-firewall.sh` | nftables table `inet docker_api`: only `DOCKER_API_ALLOWED_SOURCES` (+ `HOST_IP`) may reach `:2376`. Loaded at boot by `docker-api-firewall.service`. |
+| `55-container-egress-firewall.sh` | nftables table `inet container_fw` (`container-fw.service`): containers may not open connections to `CONTAINER_BLOCKED_DESTS` (default: all private ranges) except `CONTAINER_ALLOWED_DESTS` (the UDM resolver on :53, plus lab targets you add). With `ARTEX_ENABLED=1` it also limits the ARTEX panel port `:8787` to `ARTEX_PANEL_ALLOWED_SOURCES`. Applies to PentAGI workers too. |
 | `60-docker-tls.sh` | CA, server cert (`/etc/docker/tls/`) and PentAGI client cert (`/root/pentagi-docker-client/`). Reissues before expiry or when `HOST_IP`/`HOST_FQDN` change. |
 | `70-docker-daemon.sh` | `/etc/docker/daemon.json` (Kata runtime + default, TLS, `live-restore`) and a `docker.service` drop-in adding `-H tcp://HOST_IP:2376` and `Requires=docker-api-firewall.service`. Restarts Docker on change. |
 | `80-smoke-test.sh` | Default runtime is `kata`; a container sees a guest kernel and has an IPv4 address; the TLS API accepts the client cert and refuses a client without one. |
 | `90-sshd.sh` | Installs `/etc/ssh/sshd_config` and `sshd_config.d/ssh-audit_hardening.conf` (same on all four hosts): key-only login, hardware-backed key types only (YubiKey FIDO2 or Secure Enclave). Checks the effective config with `sshd -T` (fails if another `sshd_config.d` drop-in, e.g. Ubuntu's `50-cloud-init.conf`, re-enables passwords or root login) and rolls back on any failure before reloading `ssh`. Keep a session open while running it. |
+| `95-artex.sh` | Only with `ARTEX_ENABLED=1`: ARTEX under `ARTEX_DIR`, from the release Compose file (sha256-pinned) plus `artex/docker-compose.override.yml` (images by digest). Writes `.env` (0600) once with new DB password and runner token. See [ARTEX](#artex). |
 
 Why the Go runtime: Kata 4.x made the Rust runtime the default, but Kata's Docker guide
 still uses the Go one (needs Kata >= 3.29.0 with Docker 26+, tested with QEMU only). It
@@ -77,6 +79,72 @@ Keep these PentAGI settings as they are, for this host:
   a `--runtime runc --privileged` container: Kata contains what runs *inside* a worker,
   not whoever holds API access.
 - `DOCKER_NETWORK` unset or a bridge network, never `host` (Kata has no host networking).
+
+## ARTEX
+
+[ARTEX](https://github.com/baarai/artex) (AI-driven pentest platform) runs here as a second
+tenant next to PentAGI's workers, from its published images. It was reviewed before adoption
+(vendor-mode security review, verdict "adopt with conditions"); the conditions are what this
+setup implements:
+
+- **Kata everywhere but one container.** Postgres, the panel and every per-task worker and egress
+  proxy run in Kata VMs (the daemon default). `artex-runner` runs on runc because it holds
+  `/var/run/docker.sock`, which cannot be shared into a VM: it is root-equivalent on this host.
+  If the panel's "agent isolation self-test" fails under Kata, set `ARTEX_PANEL_RUNTIME=runc`.
+- **Panel reachable only through the cluster.** It listens on `HOST_IP:8787`, and
+  `55-container-egress-firewall.sh` drops every source but vader's node IP. Users go to
+  `https://artex.echobase.network` (`artex-ingress/` in pathfinder: Traefik, maul-sso, TLS, then
+  an nginx proxy pinned to vader whose NetworkPolicy lets it reach only this host's :8787), then
+  ARTEX's own login. Traefik and nginx both strip the SSO cookie and identity headers. The hop
+  from vader to here is plain HTTP across VLANs, so ARTEX's own password and bearer tokens
+  cross it in cleartext: anything that can sniff or ARP-spoof either VLAN can capture an admin
+  session. Accepted until TLS (mutual, from the proxy) is added on this hop; see review F-2/F-9.
+- **Workers cannot reach the LAN.** The container egress firewall blocks every private range
+  except `CONTAINER_ALLOWED_DESTS`. Each lab target gets its own deathstar-only port in the
+  cluster: DVWA is `http://192.168.3.5:8080` (`dvwa-lab` LoadBalancer, source range and
+  NetworkPolicy limited to this host). Never allow a Traefik address on :443: that opens every
+  ingress on the IP to every worker here, PentAGI's included, which have no scope limit.
+- **Pinned.** Release `ARTEX_VERSION` (`v0.7.2`): its commit, the Compose file's sha256 and four
+  image digests, all in `host.env`. The review covered `main` at `f738066`, 181 commits later
+  than v0.7.2, which lacks that commit's per-command Landlock policy; Kata and the firewall are
+  the containment here. ARTEX builds against a fork of its agent SDK
+  (`github.com/BaaRai/Norma` v0.4.14, same maintainer); review both diffs on every upgrade.
+
+### Install
+
+1. UDM egress for this host (domains): `ghcr.io`, `pkg-containers.githubusercontent.com`,
+   `raw.githubusercontent.com`, and your LLM endpoint (`api.anthropic.com` for a dedicated,
+   spend-limited key). A LAN model works too, but the panel is a container, so its
+   `host:port` must also go in `CONTAINER_ALLOWED_DESTS` (and `ARTEX_LLM_BASE_URL` in `.env`).
+2. UniFi: reserve this host's address (`192.168.7.31`; it is hard-coded in pathfinder's `artex-ingress/` and
+   `dvwa/base/dvwa.yaml`, change them together) and allow inter-VLAN TCP vader `192.168.3.5` ->
+   `192.168.7.31:8787` (proxy to panel) and `192.168.7.31` -> `192.168.3.5:8080` (workers to
+   DVWA). DNS: `artex.echobase.network` -> a Traefik LoadBalancer address (pathfinder's root `CLAUDE.md`).
+3. Set `ARTEX_ENABLED=1` in `host.env`, then `sudo ./install.sh` (re-runs 55 with the panel rule).
+4. Add the LLM key to `/opt/artex/.env` by hand, e.g. `ANTHROPIC_API_KEY=...` (never in this
+   repo), and `sudo bash scripts/95-artex.sh` again to restart with it.
+5. First login: create the admin account in the console straight away (SSO is in front, but ARTEX
+   has one flat admin role). Keep the approval gates on; leave web search on its default
+   backend; do not enable the shared browser, ScopeSentry MCP or the gsc-sast skill.
+
+### Smoke test (this runtime combination is not one the vendor tests)
+
+Run one task against a lab target listed in `CONTAINER_ALLOWED_DESTS` and check:
+- the task starts and its worker resolves names (Docker's embedded DNS inside a Kata VM);
+- `docker inspect --format '{{.HostConfig.Runtime}}' $(docker ps -q)`: `kata` for all but `artex-runner`;
+- an out-of-scope private address fails from the worker, and `nft list table inet container_fw`
+  shows the drop counter rising.
+
+### Upgrade
+
+Pick the new release, then update `ARTEX_VERSION`, `ARTEX_COMMIT`, `ARTEX_COMPOSE_SHA256` and the
+four `*_DIGEST` values together, after reviewing the ARTEX and Norma diffs since the pinned ones.
+Digest of an image tag (no Docker needed):
+`T=$(curl -s "https://ghcr.io/token?scope=repository:baarai/artex:pull" | jq -r .token); curl -sI -H "Authorization: Bearer $T" -H 'Accept: application/vnd.oci.image.index.v1+json' https://ghcr.io/v2/baarai/artex/manifests/<tag> | grep -i docker-content-digest`
+(repeat for `artex-runner`, `artex-worker`, `artex-egress-proxy`).
+
+Remove: `cd /opt/artex && docker compose -f docker-compose.ghcr.yml -f docker-compose.override.yml down -v`,
+then set `ARTEX_ENABLED=0` and re-run `55-container-egress-firewall.sh`.
 
 ## Verify
 
