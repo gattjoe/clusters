@@ -18,9 +18,14 @@ hosts/
     files/          static files installed verbatim, mirroring the target path
 ```
 
-## Host DNS (not a script)
+## Host DNS
 
 Host DNS is set by the **UDM's APP network DHCP setting** (gateway `192.168.1.1`), not by anything here. It must stay on the gateway, not blocky, or the UDM's domain-based egress rules stop matching (apt and image pulls hang). See "DNS on the APP VLAN" in pathfinder's root `CLAUDE.md`.
+
+The DHCP setting alone is not enough on the cluster hosts. k3s runs blocky's `svclb` pod with hostPort 53 on every node, and it can capture lookups sent to the systemd-resolved stub (`127.0.0.53`), so they reach blocky instead of the UDM. `25-dns-resolver.sh` (same on maul, vader and kenobi) points `/etc/resolv.conf` at `/run/systemd/resolve/resolv.conf` to avoid the stub.
+
+- Verify: `grep ^nameserver /etc/resolv.conf` shows the gateway (`192.168.3.1`), not `127.0.0.53`.
+- Undo: `sudo ln -sfn /run/systemd/resolve/stub-resolv.conf /etc/resolv.conf`.
 
 ## Rules
 
