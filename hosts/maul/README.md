@@ -21,6 +21,7 @@ Edit `host.env` first (interface and IPs). `install.sh` sources it and the scrip
 |--------|---------|
 | `10-egress-ip.sh` | Adds `EGRESS_IP2` as a secondary address on `IFACE` (runtime + persisted via NetworkManager or netplan). Used by `egress-proxy/` as the source IP for sandbox egress. |
 | `20-disable-ipv6.sh` | Disables IPv6 (`/etc/sysctl.d/60-disable-ipv6.conf`, applied immediately). Maul has no working v6 route, and AAAA-preferring lookups made image pulls from dual-stack CDNs (cdn01.quay.io) time out. |
+| `25-dns-resolver.sh` | Points `/etc/resolv.conf` at the DHCP nameserver (the UDM) if it currently uses a local stub (`127.0.0.53`); otherwise does nothing. Same script on all three cluster hosts; see "Host DNS" in `hosts/README.md`. |
 | `30-etcd-peer-routes.sh` | Pins the source address (`K3S_NODE_IP`) of host routes to the other control-plane nodes (`PEER_IPS`). Without it the kernel uses `PRIMARY_IP`, and etcd rejects the connection because the peer certificate lists only the node IP (this stalled Kenobi's join). Runtime plus NetworkManager/netplan. No k3s restart. |
 | `90-sshd.sh` | Installs `/etc/ssh/sshd_config` and `sshd_config.d/ssh-audit_hardening.conf` (same on all four hosts): key-only login, hardware-backed key types only (YubiKey FIDO2 or Secure Enclave). Checks the effective config with `sshd -T` (fails if another `sshd_config.d` drop-in, e.g. Ubuntu's `50-cloud-init.conf`, re-enables passwords or root login) and rolls back on any failure before reloading `ssh`. Keep a session open while running it. |
 
