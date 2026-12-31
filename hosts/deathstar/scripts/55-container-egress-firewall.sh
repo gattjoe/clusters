@@ -4,11 +4,8 @@
 # - forward: containers (Docker bridges) may not open connections to
 #   CONTAINER_BLOCKED_DESTS (default: every private range) except
 #   CONTAINER_ALLOWED_DESTS. Kata contains what runs *inside* a worker; this keeps
-#   a worker (ARTEX or PentAGI) from scanning the LAN, the cluster or the gateway.
+#   a PentAGI worker from scanning the LAN, the cluster or the gateway.
 #   Replies to inbound connections (ct established) are not affected.
-# - prerouting: when ARTEX_ENABLED=1, only ARTEX_PANEL_ALLOWED_SOURCES may reach the
-#   ARTEX panel on HOST_IP:8787. A published port is DNATed to the container before
-#   the input hook, so this filters at raw priority, ahead of Docker's NAT.
 #
 # A separate table: Docker's own rules never undo a drop here. Never enable
 # nftables.service on this host (see 50-docker-api-firewall.sh).
@@ -21,13 +18,11 @@ fi
 . "$HOST_DIR/../lib/common.sh"
 
 need_root
-require_var HOST_IP CONTAINER_BLOCKED_DESTS
+require_var CONTAINER_BLOCKED_DESTS
 
 apt_install nftables
 
 cidr='^[0-9]{1,3}(\.[0-9]{1,3}){3}(/[0-9]{1,2})?$'
-[[ "$HOST_IP" =~ $cidr ]] || die "HOST_IP must be an IPv4 address"
-
 blocked=""
 for d in $CONTAINER_BLOCKED_DESTS; do
     [[ "$d" =~ $cidr ]] || die "bad entry in CONTAINER_BLOCKED_DESTS: $d"
@@ -48,20 +43,6 @@ for a in ${CONTAINER_ALLOWED_DESTS:-}; do
         allow_rules+=$'\t\t'"ip daddr $addr accept"$'\n'
     fi
 done
-
-panel_chain=""
-if [ "${ARTEX_ENABLED:-0}" = 1 ]; then
-    require_var ARTEX_PANEL_ALLOWED_SOURCES
-    srcs="$HOST_IP"
-    for s in $ARTEX_PANEL_ALLOWED_SOURCES; do
-        [[ "$s" =~ $cidr ]] || die "bad entry in ARTEX_PANEL_ALLOWED_SOURCES: $s"
-        srcs="$srcs, $s"
-    done
-    panel_chain="	chain prerouting {
-		type filter hook prerouting priority raw; policy accept;
-		ip daddr $HOST_IP tcp dport 8787 ip saddr != { $srcs } counter drop
-	}"
-fi
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
@@ -87,7 +68,6 @@ table inet container_fw {
 		ct state established,related accept
 ${allow_rules}		ip daddr @blocked counter drop
 	}
-${panel_chain}
 }
 EOF
 if command -v nft >/dev/null; then
